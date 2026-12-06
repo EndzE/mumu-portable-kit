@@ -1035,7 +1035,7 @@ reg delete "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\MuMuPlayerG
 reg delete "HKLM\SOFTWARE\Netease\MuMuPlayerRemote" /f >nul 2>&1
 reg delete "HKLM\SOFTWARE\Netease\MuMuPlayerRemoteSetup" /f >nul 2>&1
 rem --- remove the parent only if it is now empty ---
-powershell -NoProfile -Command "if ((Test-Path 'HKLM:\SOFTWARE\Netease') -and -not (Get-ChildItem 'HKLM:\SOFTWARE\Netease' -ErrorAction SilentlyContinue | Select-Object -First 1)) { Remove-Item 'HKLM:\SOFTWARE\Netease' -Force -ErrorAction SilentlyContinue }" >nul 2>&1
+powershell -NoProfile -Command "$k=Get-Item -LiteralPath 'HKLM:\SOFTWARE\Netease' -ErrorAction SilentlyContinue;if($k){$e=($k.SubKeyCount -eq 0 -and $k.ValueCount -eq 0);$k.Close();if($e){Remove-Item -LiteralPath 'HKLM:\SOFTWARE\Netease' -Force -ErrorAction SilentlyContinue}}" >nul 2>&1
 reg delete "HKLM\SOFTWARE\WOW6432Node\NemuServer" /f >nul 2>&1
 rmdir /s /q "%ProgramData%\Netease\MuMuPlayerGlobal" >nul 2>&1
 rmdir /s /q "%ProgramData%\Netease\MumuPlayerRemote" >nul 2>&1
@@ -1283,8 +1283,13 @@ Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' 
 Remove-Item -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\MuMuPlayerGlobal' -Recurse -Force -ErrorAction SilentlyContinue
 Remove-Item -Path 'HKLM:\SOFTWARE\Netease\MuMuPlayerRemote' -Recurse -Force -ErrorAction SilentlyContinue
 Remove-Item -Path 'HKLM:\SOFTWARE\Netease\MuMuPlayerRemoteSetup' -Recurse -Force -ErrorAction SilentlyContinue
-if ((Test-Path -LiteralPath 'HKLM:\SOFTWARE\Netease') -and -not (Get-ChildItem -LiteralPath 'HKLM:\SOFTWARE\Netease' -Force -ErrorAction SilentlyContinue | Select-Object -First 1)) {
-    try { Remove-Item -LiteralPath 'HKLM:\SOFTWARE\Netease' -Force -ErrorAction Stop } catch { }
+$neteaseKey = Get-Item -LiteralPath 'HKLM:\SOFTWARE\Netease' -ErrorAction SilentlyContinue
+if ($neteaseKey) {
+    $isEmpty = ($neteaseKey.SubKeyCount -eq 0 -and $neteaseKey.ValueCount -eq 0)
+    $neteaseKey.Close()
+    if ($isEmpty) {
+        try { Remove-Item -LiteralPath 'HKLM:\SOFTWARE\Netease' -Force -ErrorAction Stop } catch { }
+    }
 }
 Remove-Item -Path 'HKLM:\SOFTWARE\WOW6432Node\NemuServer' -Recurse -Force -ErrorAction SilentlyContinue
 $ErrorActionPreference = 'Continue'
