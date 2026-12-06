@@ -12,6 +12,7 @@ $script:activeRoot = $null
 $script:preservedLogBase = $null
 $script:targetPreExisted = $false
 $script:installStarted = $false
+$script:pfBase = if ($env:ProgramW6432) { $env:ProgramW6432 } elseif ($env:ProgramFiles) { $env:ProgramFiles } else { 'C:\Program Files' }
 $script:origEnv = @{
     APPDATA        = $env:APPDATA
     LOCALAPPDATA   = $env:LOCALAPPDATA
@@ -482,7 +483,7 @@ function Unload-ExistingMuMuDrivers([string]$treeRoot) {
                 $anyPresent = $true
             }
             $candidates = @(
-                (Join-Path 'C:\Program Files' ($m.installName + '\Hypervisor')),
+                (Join-Path $script:pfBase ($m.installName + '\Hypervisor')),
                 (Join-Path $treeRoot ('Netease\MuMuPlayer15\nx_device\' + $m.dir + '\hypervisor'))
             )
             foreach ($rt in $candidates) {
@@ -861,8 +862,8 @@ if (Test-Path -LiteralPath (Join-Path $inst 'nx_main\MuMuNxMain.exe')) {
 
 $enableEngineBlocks = foreach ($t in $engineMap.Keys) {
     $m = $engineMap[$t]
-    $pf = 'C:\Program Files\' + $m.installName + '\Hypervisor'
-    $pfLd = 'C:\Program Files\' + $m.installName + '\LoadedDrivers'
+    $pf = '%PF%\' + $m.installName + '\Hypervisor'
+    $pfLd = '%PF%\' + $m.installName + '\LoadedDrivers'
     @"
 if exist "%INST%\nx_device\$($m.dir)\hypervisor\load.cmd" (
   echo --- $($m.label) ---
@@ -906,9 +907,12 @@ if errorlevel 1 (
 set "ROOT=%~dp0"
 if "%ROOT:~-1%"=="\" set "ROOT=%ROOT:~0,-1%"
 set "INST=%ROOT%\Netease\MuMuPlayer15"
+set "PF=%ProgramW6432%"
+if not defined PF set "PF=%ProgramFiles%"
+if not defined PF set "PF=C:\Program Files"
 if not exist "%USERPROFILE%\.MUMUVMM" md "%USERPROFILE%\.MUMUVMM"
 
-echo === Installing MuMu hypervisor runtimes into C:\Program Files ===
+echo === Installing MuMu hypervisor runtimes into %PF% ===
 
 @@ENGINE_BLOCKS@@
 
@@ -949,7 +953,7 @@ echo.
 set "ROOT=%~dp0"
 if "%ROOT:~-1%"=="\" set "ROOT=%ROOT:~0,-1%"
 set "MUMU_ROOT=%ROOT%"
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$g='MuMu Portable Offline ('+$env:MUMU_ROOT+')';$gShared='MuMu Portable Offline (Shared Runtime)';$t=Join-Path $env:MUMU_ROOT 'Netease\MuMuPlayer15';$x=@();if(Test-Path -LiteralPath $t){$x+=Get-ChildItem -LiteralPath $t -Recurse -Filter *.exe -ErrorAction SilentlyContinue};$xShared=@();foreach($p in 'C:\Program Files\MuMuNxVbox\Hypervisor','C:\Program Files\MuMuVMMVbox\Hypervisor'){if(Test-Path -LiteralPath $p){$xShared+=Get-ChildItem -LiteralPath $p -Recurse -Filter *.exe -ErrorAction SilentlyContinue}};$old=@(Get-NetFirewallRule -Group 'MuMu Portable Offline*' -ErrorAction SilentlyContinue|Where-Object{$_.Group -eq $g -or $_.Group -eq $gShared -or $_.Group -eq 'MuMu Portable Offline'});if($old.Count){$old|Remove-NetFirewallRule};foreach($e in $x){New-NetFirewallRule -DisplayName ('MuMuOffline '+$e.Name+' out') -Group $g -Program $e.FullName -Direction Outbound -Action Block -Profile Any|Out-Null;New-NetFirewallRule -DisplayName ('MuMuOffline '+$e.Name+' in') -Group $g -Program $e.FullName -Direction Inbound -Action Block -Profile Any|Out-Null};foreach($e in $xShared){New-NetFirewallRule -DisplayName ('MuMuOffline Shared '+$e.Name+' out') -Group $gShared -Program $e.FullName -Direction Outbound -Action Block -Profile Any|Out-Null;New-NetFirewallRule -DisplayName ('MuMuOffline Shared '+$e.Name+' in') -Group $gShared -Program $e.FullName -Direction Inbound -Action Block -Profile Any|Out-Null};$totalExes=@($x)+@($xShared);$n=@(Get-NetFirewallRule -Group 'MuMu Portable Offline*' -ErrorAction SilentlyContinue|Where-Object{$_.Group -eq $g -or $_.Group -eq $gShared});'Blocked exes: '+$totalExes.Count+' (portable: '+@($x).Count+', shared: '+@($xShared).Count+')   rules now: '+$n.Count+'   (stale removed: '+$old.Count+')'"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$g='MuMu Portable Offline ('+$env:MUMU_ROOT+')';$gShared='MuMu Portable Offline (Shared Runtime)';$t=Join-Path $env:MUMU_ROOT 'Netease\MuMuPlayer15';$x=@();if(Test-Path -LiteralPath $t){$x+=Get-ChildItem -LiteralPath $t -Recurse -Filter *.exe -ErrorAction SilentlyContinue};$pf=if($env:ProgramW6432){$env:ProgramW6432}elseif($env:ProgramFiles){$env:ProgramFiles}else{'C:\Program Files'};$xShared=@();foreach($p in (Join-Path $pf 'MuMuNxVbox\Hypervisor'),(Join-Path $pf 'MuMuVMMVbox\Hypervisor')){if(Test-Path -LiteralPath $p){$xShared+=Get-ChildItem -LiteralPath $p -Recurse -Filter *.exe -ErrorAction SilentlyContinue}};$old=@(Get-NetFirewallRule -Group 'MuMu Portable Offline*' -ErrorAction SilentlyContinue|Where-Object{$_.Group -eq $g -or $_.Group -eq $gShared -or $_.Group -eq 'MuMu Portable Offline'});if($old.Count){$old|Remove-NetFirewallRule};foreach($e in $x){New-NetFirewallRule -DisplayName ('MuMuOffline '+$e.Name+' out') -Group $g -Program $e.FullName -Direction Outbound -Action Block -Profile Any|Out-Null;New-NetFirewallRule -DisplayName ('MuMuOffline '+$e.Name+' in') -Group $g -Program $e.FullName -Direction Inbound -Action Block -Profile Any|Out-Null};foreach($e in $xShared){New-NetFirewallRule -DisplayName ('MuMuOffline Shared '+$e.Name+' out') -Group $gShared -Program $e.FullName -Direction Outbound -Action Block -Profile Any|Out-Null;New-NetFirewallRule -DisplayName ('MuMuOffline Shared '+$e.Name+' in') -Group $gShared -Program $e.FullName -Direction Inbound -Action Block -Profile Any|Out-Null};$totalExes=@($x)+@($xShared);$n=@(Get-NetFirewallRule -Group 'MuMu Portable Offline*' -ErrorAction SilentlyContinue|Where-Object{$_.Group -eq $g -or $_.Group -eq $gShared});'Blocked exes: '+$totalExes.Count+' (portable: '+@($x).Count+', shared: '+@($xShared).Count+')   rules now: '+$n.Count+'   (stale removed: '+$old.Count+')'"
 set "MUMU_ROOT="
 echo.
 pause
@@ -993,6 +997,9 @@ if errorlevel 1 (
 )
 
 set "INST=%~dp0Netease\MuMuPlayer15"
+set "PF=%ProgramW6432%"
+if not defined PF set "PF=%ProgramFiles%"
+if not defined PF set "PF=C:\Program Files"
 
 echo === Unregistering the NX remote service first (marked services are never auto-restarted) ===
 sc delete MuMuPlayerRemoteService >nul 2>&1
@@ -1009,9 +1016,9 @@ for %%V in (15.0 12.0) do if exist "%INST%\nx_device\%%V\hypervisor\load.cmd" (
   call load.cmd --uninstall
   popd
 )
-for %%P in (MuMuNxVbox MuMuVMMVbox) do if exist "C:\Program Files\%%P\Hypervisor\load.cmd" (
+for %%P in (MuMuNxVbox MuMuVMMVbox) do if exist "%PF%\%%P\Hypervisor\load.cmd" (
   echo --- runtime %%P ---
-  pushd "C:\Program Files\%%P\Hypervisor"
+  pushd "%PF%\%%P\Hypervisor"
   call load.cmd --uninstall
   popd
 )
@@ -1055,16 +1062,16 @@ echo Done.
 echo.
 echo === Removing the Program Files runtime directories ===
 for %%P in (MuMuNxVbox MuMuVMMVbox) do (
-  if exist "C:\Program Files\%%P" (
-    echo Removing "C:\Program Files\%%P" ...
-    rmdir /s /q "C:\Program Files\%%P"
+  if exist "%PF%\%%P" (
+    echo Removing "%PF%\%%P" ...
+    rmdir /s /q "%PF%\%%P"
   )
 )
-for %%P in (MuMuNxVbox MuMuVMMVbox) do if exist "C:\Program Files\%%P" (
-  echo [WARN] Could not fully remove "C:\Program Files\%%P" ^(driver files possibly still in use^).
+for %%P in (MuMuNxVbox MuMuVMMVbox) do if exist "%PF%\%%P" (
+  echo [WARN] Could not fully remove "%PF%\%%P" ^(driver files possibly still in use^).
   echo        Reboot and run this script again to finish cleanup.
 )
-if not exist "C:\Program Files\MuMuNxVbox" if not exist "C:\Program Files\MuMuVMMVbox" echo Removed.
+if not exist "%PF%\MuMuNxVbox" if not exist "%PF%\MuMuVMMVbox" echo Removed.
 echo.
 echo Note: firewall rules (incl. offline block rules), the NX remote service,
 echo launcher shortcuts, the uninstall entry and %%ProgramData%%\Netease
@@ -1157,7 +1164,7 @@ if ($a -match '^(n|no)$') {
     Say 'Skipped. Unloading any driver installed during setup (run Enable-Driver.cmd later to use on any PC)...' Yellow
     foreach ($t in $engineMap.Keys) {
         $m = $engineMap[$t]
-        $pfHv = Join-Path 'C:\Program Files' ($m.installName + '\Hypervisor')
+        $pfHv = Join-Path $script:pfBase ($m.installName + '\Hypervisor')
         $hv = Join-Path $inst ("nx_device\" + $m.dir + "\hypervisor")
         $unTarget = if (Test-Path -LiteralPath (Join-Path $pfHv 'load.cmd')) { $pfHv } elseif (Test-Path -LiteralPath (Join-Path $hv 'load.cmd')) { $hv } else { $null }
         if ($unTarget) {
@@ -1174,7 +1181,7 @@ if ($a -match '^(n|no)$') {
         if (Test-Path -LiteralPath $sp) { Remove-Item -LiteralPath $sp -Force -ErrorAction SilentlyContinue }
     }
     foreach ($p in 'MuMuNxVbox', 'MuMuVMMVbox') {
-        $pfDir = Join-Path 'C:\Program Files' $p
+        $pfDir = Join-Path $script:pfBase $p
         if (Test-Path -LiteralPath $pfDir) { Remove-Item -LiteralPath $pfDir -Recurse -Force -ErrorAction SilentlyContinue }
     }
     $uProf = [Environment]::GetFolderPath('UserProfile')
@@ -1189,14 +1196,14 @@ else {
         $m = $engineMap[$t]
         $hv = Join-Path $inst ("nx_device\" + $m.dir + "\hypervisor")
         if (-not (Test-Path -LiteralPath $hv)) { continue }
-        $pfRoot = Join-Path 'C:\Program Files' $m.installName
+        $pfRoot = Join-Path $script:pfBase $m.installName
         $pfDir = Join-Path $pfRoot 'Hypervisor'
         $pfLd = Join-Path $pfRoot 'LoadedDrivers'
         $ld = Join-Path $inst ("nx_device\" + $m.dir + "\LoadedDrivers")
         $isEngineUpdated = [bool]($toInstallEngines | Where-Object { $_.type -eq $t })
         $needsRuntimeCopy = $isEngineUpdated -or (-not (Test-Path -LiteralPath (Join-Path $pfDir $m.svcExe)))
         if ($needsRuntimeCopy) {
-            Say "Restoring $($m.label) hypervisor runtime to C:\Program Files\$($m.installName)..."
+            Say "Restoring $($m.label) hypervisor runtime to $pfRoot..."
             try {
                 New-Item -ItemType Directory -Path $pfDir -Force | Out-Null
                 foreach ($item in @(Get-ChildItem -LiteralPath $hv -Force)) {
@@ -1206,7 +1213,7 @@ else {
         }
         $needsDriverCopy = (Test-Path -LiteralPath $ld) -and ($isEngineUpdated -or (-not (Test-Path -LiteralPath (Join-Path $pfLd ($m.svc + '.sys')))))
         if ($needsDriverCopy) {
-            Say "Restoring $($m.label) drivers to C:\Program Files\$($m.installName)..."
+            Say "Restoring $($m.label) drivers to $pfRoot..."
             try {
                 New-Item -ItemType Directory -Path $pfLd -Force | Out-Null
                 foreach ($item in @(Get-ChildItem -LiteralPath $ld -Force)) {

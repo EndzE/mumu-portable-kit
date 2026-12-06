@@ -104,10 +104,13 @@ del /f /q "%USERPROFILE%\-*-windows.xml" >nul 2>&1
 
 echo.
 echo === Removing hypervisor runtimes in Program Files ===
-rmdir /s /q "C:\Program Files\MuMuNxVbox" >nul 2>&1
-rmdir /s /q "C:\Program Files\MuMuVMMVbox" >nul 2>&1
-if exist "C:\Program Files\MuMuNxVbox" echo [WARN] Could not fully remove MuMuNxVbox - reboot and run this script again.
-if exist "C:\Program Files\MuMuVMMVbox" echo [WARN] Could not fully remove MuMuVMMVbox - reboot and run this script again.
+set "PF=%ProgramW6432%"
+if not defined PF set "PF=%ProgramFiles%"
+if not defined PF set "PF=C:\Program Files"
+rmdir /s /q "%PF%\MuMuNxVbox" >nul 2>&1
+rmdir /s /q "%PF%\MuMuVMMVbox" >nul 2>&1
+if exist "%PF%\MuMuNxVbox" echo [WARN] Could not fully remove MuMuNxVbox - reboot and run this script again.
+if exist "%PF%\MuMuVMMVbox" echo [WARN] Could not fully remove MuMuVMMVbox - reboot and run this script again.
 
 echo.
 echo Cleanup done. If you want MuMu again later, re-download the kit from
