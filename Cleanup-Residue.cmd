@@ -97,6 +97,7 @@ echo.
 echo === Removing user-profile traces ===
 powershell -NoProfile -Command "Get-ChildItem 'HKCU:\Software\Netease' -ErrorAction SilentlyContinue|Where-Object{$_.PSChildName -like 'MuMu*'}|Remove-Item -Recurse -Force;$k=Get-Item -LiteralPath 'HKCU:\Software\Netease' -ErrorAction SilentlyContinue;if($k){$e=($k.SubKeyCount -eq 0 -and $k.ValueCount -eq 0);$k.Close();if($e){Remove-Item -LiteralPath 'HKCU:\Software\Netease' -Force -ErrorAction SilentlyContinue}}" >nul 2>&1
 rmdir /s /q "%APPDATA%\Netease\MuMuPlayerGlobal" >nul 2>&1
+rmdir /s /q "%APPDATA%\Netease\MuMuNx" >nul 2>&1
 rmdir /s /q "%APPDATA%\Netease\MuMuVMM" >nul 2>&1
 rmdir "%APPDATA%\Netease" >nul 2>&1
 rmdir /s /q "%USERPROFILE%\.MUMUVMM" >nul 2>&1

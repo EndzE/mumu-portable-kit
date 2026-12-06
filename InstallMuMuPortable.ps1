@@ -79,14 +79,16 @@ function Remove-HostInstallRecords([switch]$Log) {
             } catch { }
         }
     }
-    $hcfg = Join-Path $realAppData 'Netease\MuMuNx\hypervisor_config.json'
-    if (Test-Path -LiteralPath $hcfg) {
-        try {
-            Remove-Item -LiteralPath $hcfg -Force -ErrorAction SilentlyContinue
-            if ($Log -and (-not (Test-Path -LiteralPath $hcfg))) {
-                Say "Removed engine install record: $hcfg"
-            }
-        } catch { }
+    foreach ($hSub in @('MuMuNx', 'MuMuVMM')) {
+        $hcfg = Join-Path $realAppData "Netease\$hSub\hypervisor_config.json"
+        if (Test-Path -LiteralPath $hcfg) {
+            try {
+                Remove-Item -LiteralPath $hcfg -Force -ErrorAction SilentlyContinue
+                if ($Log -and (-not (Test-Path -LiteralPath $hcfg))) {
+                    Say "Removed engine install record: $hcfg"
+                }
+            } catch { }
+        }
     }
     $pgmIcfg = "$env:ProgramData\Netease\MuMuPlayerGlobal\install_config.json"
     if (Test-Path -LiteralPath $pgmIcfg) {
@@ -97,7 +99,7 @@ function Remove-HostInstallRecords([switch]$Log) {
             }
         } catch { }
     }
-    foreach ($d in @((Join-Path $icfgDir 'data'), $icfgDir, (Join-Path $realAppData 'Netease\MuMuNx'), (Join-Path $realAppData 'Netease'))) {
+    foreach ($d in @((Join-Path $icfgDir 'data'), $icfgDir, (Join-Path $realAppData 'Netease\MuMuNx'), (Join-Path $realAppData 'Netease\MuMuVMM'), (Join-Path $realAppData 'Netease'))) {
         if ((Test-Path -LiteralPath $d) -and -not (Get-ChildItem -LiteralPath $d -Force -ErrorAction SilentlyContinue | Select-Object -First 1)) {
             try { Remove-Item -LiteralPath $d -Force -ErrorAction SilentlyContinue } catch { }
         }
@@ -1067,6 +1069,14 @@ echo === Removing MuMu virtual display device(s) and driver packages ===
 powershell -NoProfile -Command "$d=@(Get-PnpDevice -ErrorAction SilentlyContinue|Where-Object{$_.InstanceId -match 'MUMU' -or $_.FriendlyName -match 'MuMu'});$ok=0;$fail=@();foreach($x in $d){pnputil /remove-device $x.InstanceId|Out-Null;if($LASTEXITCODE -eq 0 -or $LASTEXITCODE -eq 3010){$ok++}else{$fail+=$x.InstanceId}};if($ok){'Removed PnP devices: '+$ok};if($fail.Count){'[WARN] Failed to remove PnP devices: '+($fail -join ', ')};if(-not $d.Count){'No MuMu PnP devices present'}"
 powershell -NoProfile -Command "$hits=$null;$f=$false;try{$hits=@(Get-WindowsDriver -Online -ErrorAction Stop|Where-Object{$_.OriginalFileName -match 'mumu' -or $_.ProviderName -match 'mumu'}|ForEach-Object{$_.Driver})}catch{$f=$true};if($f){$hits=@();$cur=$null;foreach($l in [string[]](pnputil /enum-drivers)){if($l -match ':\s*(oem\d+\.inf)'){$cur=$Matches[1]}elseif($cur -and ($l -match ':\s*(.*)') -and ($Matches[1] -match 'mumu')){$hits+=$cur;$cur=$null}}};$hits=@($hits|Select-Object -Unique);$ok=@();$fail=@();foreach($h in $hits){pnputil /delete-driver $h /uninstall /force|Out-Null;if($LASTEXITCODE -eq 0 -or $LASTEXITCODE -eq 3010){$ok+=$h}else{$fail+=$h}};if($ok.Count){'Removed driver packages: '+($ok -join ', ')};if($fail.Count){'[WARN] Failed to remove driver packages: '+($fail -join ', ')};if(-not $hits.Count){'No MuMu driver packages present'}"
 echo.
+echo === Removing MuMu COM registrations ===
+reg delete "HKLM\SOFTWARE\Classes\CLSID\{50859a2f-a5dd-4fcd-b107-ff2a37b33e4a}" /f >nul 2>&1
+reg delete "HKLM\SOFTWARE\Classes\CLSID\{23cd1535-edaa-4f21-a4ab-45d97fd1d58b}" /f >nul 2>&1
+reg delete "HKLM\SOFTWARE\Classes\AppID\{CF10E74E-C374-49F7-BB1A-E9E75859F4FA}" /f >nul 2>&1
+reg delete "HKLM\SOFTWARE\Classes\AppID\{F1C529B1-9648-4DEC-A568-22C09BEAC347}" /f >nul 2>&1
+reg delete "HKLM\SOFTWARE\Classes\TypeLib\{48865075-c55f-4916-aad1-31342bfc4465}" /f >nul 2>&1
+reg delete "HKLM\SOFTWARE\Classes\TypeLib\{897829bd-0f65-4fda-becc-86d05e0b5586}" /f >nul 2>&1
+echo.
 echo === Removing firewall rules ===
 powershell -NoProfile -Command "$n='MuMuVMMSVC','MuMuVMMHeadless','MuMuNxDevice','NXDeviceAria2','MuMuNxLauncher','MuMuNxMain','NXMainAria2';$r=@(Get-NetFirewallRule -ErrorAction SilentlyContinue|Where-Object{$_.DisplayName -in $n});if($r.Count){$r|Remove-NetFirewallRule;'Removed firewall rules: '+($r.DisplayName -join ', ')}else{'No MuMu firewall rules present'}"
 powershell -NoProfile -Command "$r=@(Get-NetFirewallRule -ErrorAction SilentlyContinue|Where-Object{$_.Group -like 'MuMu Portable Offline*'});if($r.Count){$r|Remove-NetFirewallRule;'Removed offline block rules: '+$r.Count}else{'No offline block rules present'}"
@@ -1213,6 +1223,41 @@ if ($a -match '^(n|no)$') {
         $pfDir = Join-Path $script:pfBase $p
         if (Test-Path -LiteralPath $pfDir) { Remove-Item -LiteralPath $pfDir -Recurse -Force -ErrorAction SilentlyContinue }
     }
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        foreach ($pnp in @(Get-PnpDevice -ErrorAction SilentlyContinue | Where-Object { $_.InstanceId -match 'MUMU' -or $_.FriendlyName -match 'MuMu' })) {
+            & pnputil.exe /remove-device $pnp.InstanceId 2>&1 | Out-Null
+        }
+        $drvHits = @(); $drvFallback = $false
+        try {
+            $drvHits = @(Get-WindowsDriver -Online -ErrorAction Stop | Where-Object { $_.OriginalFileName -match 'mumu' -or $_.ProviderName -match 'mumu' } | ForEach-Object { $_.Driver })
+        } catch { $drvFallback = $true }
+        if ($drvFallback) {
+            $curInf = $null
+            foreach ($line in [string[]](& pnputil.exe /enum-drivers 2>&1)) {
+                if ($line -match ':\s*(oem\d+\.inf)') { $curInf = $Matches[1] }
+                elseif ($curInf -and ($line -match ':\s*(.*)') -and ($Matches[1] -match 'mumu')) { $drvHits += $curInf; $curInf = $null }
+            }
+        }
+        foreach ($inf in @($drvHits | Select-Object -Unique)) {
+            & pnputil.exe /delete-driver $inf /uninstall /force 2>&1 | Out-Null
+        }
+    } finally {
+        $ErrorActionPreference = $prevEap
+    }
+    foreach ($comKey in @(
+        'HKLM:\SOFTWARE\Classes\CLSID\{50859a2f-a5dd-4fcd-b107-ff2a37b33e4a}',
+        'HKLM:\SOFTWARE\Classes\CLSID\{23cd1535-edaa-4f21-a4ab-45d97fd1d58b}',
+        'HKLM:\SOFTWARE\Classes\AppID\{CF10E74E-C374-49F7-BB1A-E9E75859F4FA}',
+        'HKLM:\SOFTWARE\Classes\AppID\{F1C529B1-9648-4DEC-A568-22C09BEAC347}',
+        'HKLM:\SOFTWARE\Classes\TypeLib\{48865075-c55f-4916-aad1-31342bfc4465}',
+        'HKLM:\SOFTWARE\Classes\TypeLib\{897829bd-0f65-4fda-becc-86d05e0b5586}'
+    )) {
+        Remove-Item -LiteralPath $comKey -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    $fwNames = @('MuMuVMMSVC', 'MuMuVMMHeadless', 'MuMuNxDevice', 'NXDeviceAria2', 'MuMuNxLauncher', 'MuMuNxMain', 'NXMainAria2')
+    Get-NetFirewallRule -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -in $fwNames } | Remove-NetFirewallRule -ErrorAction SilentlyContinue
     $uProf = [Environment]::GetFolderPath('UserProfile')
     $mumuVmm = Join-Path $uProf '.MUMUVMM'
     if ((Test-Path -LiteralPath $mumuVmm) -and -not (Get-ChildItem -LiteralPath $mumuVmm -Force -ErrorAction SilentlyContinue | Select-Object -First 1)) {
