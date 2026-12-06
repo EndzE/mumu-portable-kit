@@ -270,11 +270,13 @@ if ($engines.Count -gt 0) {
 $default = 'C:\MuMuPortable'
 if (-not $Target) { $Target = Read-Host "Install target folder (the portable root) [$default]" }
 if ([string]::IsNullOrWhiteSpace($Target)) { $Target = $default }
-$target = $Target.Trim().TrimEnd('\')
-if ($target -match '^[A-Za-z]:$') { Die 'Please specify a folder, not a drive root.' }
-try { $targetFull = [IO.Path]::GetFullPath($target) } catch { Die "Invalid path: $target" }
+$target = $Target.Trim()
+if ($target -match '[&|<>^"%]') { Die 'Target path contains unsupported characters (& | < > ^ " %). Pick a simpler folder name.' }
+if ($target -match '^[A-Za-z]:[\\/]*$') { Die 'Please specify a folder, not a drive root.' }
+try { $targetFull = [IO.Path]::GetFullPath($target).TrimEnd('\') } catch { Die "Invalid path: $target" }
+if ($targetFull -match '^[A-Za-z]:$') { Die 'Please specify a folder, not a drive root.' }
 $script:activeRoot = $targetFull
-if ($targetFull -match '[&|<>^"]') { Die 'Target path contains unsupported characters (& | < > ^ "). Pick a simpler folder name.' }
+if ($targetFull -match '[&|<>^"%]') { Die 'Target path contains unsupported characters (& | < > ^ " %). Pick a simpler folder name.' }
 if ($targetFull.StartsWith('\\')) { Die 'UNC network paths (\\server\share) are not supported. Install to a local drive (e.g. C: or D:).' }
 
 $badDirs = @($env:windir, $env:SystemRoot, $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramW6432, $env:ProgramData) |
