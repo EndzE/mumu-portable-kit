@@ -299,11 +299,18 @@ if ($targetFull -eq $kitDirFull -or $kitDirFull.StartsWith($targetFull + '\', [S
 function Is-VersionGreater([string]$vNew, [string]$vOld) {
     if ([string]::IsNullOrWhiteSpace($vOld)) { return $true }
     if ([string]::IsNullOrWhiteSpace($vNew)) { return $false }
-    try {
-        return ([version]$vNew -gt [version]$vOld)
-    } catch {
-        return ($vNew -ne $vOld)
+    if ($vNew -notmatch '^\s*(\d+(?:\s*[.,]\s*\d+)*)') { return $false }
+    $pNew = @([regex]::Split($Matches[1], '\s*[.,]\s*') | ForEach-Object { [int64]$_ })
+    if ($vOld -notmatch '^\s*(\d+(?:\s*[.,]\s*\d+)*)') { return $true }
+    $pOld = @([regex]::Split($Matches[1], '\s*[.,]\s*') | ForEach-Object { [int64]$_ })
+    $len = [Math]::Max($pNew.Count, $pOld.Count)
+    for ($i = 0; $i -lt $len; $i++) {
+        $a = if ($i -lt $pNew.Count) { $pNew[$i] } else { [int64]0 }
+        $b = if ($i -lt $pOld.Count) { $pOld[$i] } else { [int64]0 }
+        if ($a -gt $b) { return $true }
+        if ($a -lt $b) { return $false }
     }
+    return $false
 }
 
 function Get-InstalledEngineVer($cfg, $instPath, [string]$type) {
