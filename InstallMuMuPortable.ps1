@@ -785,17 +785,39 @@ if not exist "%SHELL%\MuMuNxDevice.exe" (
 rem --- engine user-profile dir the VMM COM layer needs (recreate if a cleanup removed it) ---
 if not exist "%USERPROFILE%\.MUMUVMM" md "%USERPROFILE%\.MUMUVMM" >nul 2>&1
 
-rem --- boot the first device of THIS engine; fall back to the engine default if none exists yet ---
+rem --- boot the lowest-indexed numeric device of THIS engine; fall back to the engine default if none exists yet ---
 set "VMNAME="
-for /d %%D in ("%INST%\vms\MuMuPlayerGlobal-@@A@@-*") do if not defined VMNAME set "VMNAME=%%~nxD"
+set "VMIDX="
+set "VMNUM="
+for /d %%D in ("%INST%\vms\MuMuPlayerGlobal-@@A@@-*") do call :check_vm "%%~nxD"
 if not defined VMNAME (
   echo [WARN] No Android @@A@@ device exists yet - create one via "Launch Launcher.cmd" and "+ New".
   echo.
   start "" "%SHELL%\MuMuNxDevice.exe" %*
   exit /b 0
 )
-set "VMIDX=%VMNAME:MuMuPlayerGlobal-@@A@@-=%"
 start "" "%SHELL%\MuMuNxDevice.exe" -v %VMIDX% --vm %VMNAME% %*
+exit /b 0
+
+:check_vm
+set "CAND=%~1"
+set "IDX=%CAND:MuMuPlayerGlobal-@@A@@-=%"
+if not defined IDX exit /b 0
+for /f "delims=0123456789" %%N in ("%IDX%") do exit /b 0
+set "NIDX="
+for /f "tokens=* delims=0" %%Z in ("%IDX%") do set "NIDX=%%Z"
+if not defined NIDX set "NIDX=0"
+if not defined VMNUM (
+  set "VMNUM=%NIDX%"
+  set "VMIDX=%IDX%"
+  set "VMNAME=%CAND%"
+  exit /b 0
+)
+if %NIDX% lss %VMNUM% (
+  set "VMNUM=%NIDX%"
+  set "VMIDX=%IDX%"
+  set "VMNAME=%CAND%"
+)
 exit /b 0
 '@
 
