@@ -9,6 +9,7 @@ $ErrorActionPreference = 'Stop'
 function Say($m, $c = 'Gray') { Write-Host $m -ForegroundColor $c }
 $script:stagingRoot = $null
 $script:activeRoot = $null
+$script:preservedLogBase = $null
 $script:targetPreExisted = $false
 $script:installStarted = $false
 $script:origEnv = @{
@@ -145,7 +146,17 @@ function Restore-StagedTarget {
     Stop-RunningMuMuHostProcesses
     Remove-HostInstallRecords
     if (-not $script:targetPreExisted -and -not (Test-Path -LiteralPath (Join-Path $staged 'Netease\MuMuPlayer15'))) {
+        $stagedLogs = Join-Path $staged 'Data\Temp\MuMuPlayerGlobal'
+        $origTemp = if ($script:origEnv -and $script:origEnv['TEMP']) { $script:origEnv['TEMP'] } else { [IO.Path]::GetTempPath() }
+        if ((Test-Path -LiteralPath $stagedLogs) -and (Get-ChildItem -LiteralPath $stagedLogs -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1)) {
+            $rescued = Join-Path $origTemp 'MuMuPlayerGlobal'
+            try {
+                Move-DirectoryWithMerge $stagedLogs $rescued
+                $script:preservedLogBase = $rescued
+            } catch { }
+        }
         Remove-Item -LiteralPath $staged -Recurse -Force -ErrorAction SilentlyContinue
+        $script:activeRoot = $null
         return
     }
     try {
@@ -170,11 +181,15 @@ function Restore-StagedTarget {
 
 function Get-LogDirectory([string]$tag) {
     $sub = if ($tag -eq 'nxmain') { 'main' } else { $tag }
+    if ($script:preservedLogBase -and (Test-Path -LiteralPath $script:preservedLogBase)) {
+        return (Join-Path $script:preservedLogBase $sub)
+    }
     $root = if ($script:activeRoot) { $script:activeRoot } elseif ($targetFull) { $targetFull } else { $null }
     if ($root -and (Test-Path -LiteralPath (Join-Path $root 'Data\Temp'))) {
         return (Join-Path $root "Data\Temp\MuMuPlayerGlobal\$sub")
     }
-    return (Join-Path $env:TEMP "MuMuPlayerGlobal\$sub")
+    $fallbackTemp = if ($env:TEMP -and (Test-Path -LiteralPath $env:TEMP)) { $env:TEMP } elseif ($script:origEnv -and $script:origEnv['TEMP']) { $script:origEnv['TEMP'] } else { [IO.Path]::GetTempPath() }
+    return (Join-Path $fallbackTemp "MuMuPlayerGlobal\$sub")
 }
 
 function Get-DriveFreeBytes([string]$driveLetter) {
