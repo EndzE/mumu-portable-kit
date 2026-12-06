@@ -693,9 +693,20 @@ $vm = Ensure $cfg 'vm'; $sf = Ensure $vm 'sharefolder'; $usr = Ensure $sf 'user'
 $usr | Add-Member -NotePropertyName 'name' -NotePropertyValue 'MuMuSharedFolder' -Force
 $usr | Add-Member -NotePropertyName 'path' -NotePropertyValue $shared -Force
 [IO.File]::WriteAllText($cfgFile, ($cfg | ConvertTo-Json -Depth 20), (New-Object Text.UTF8Encoding($false)))
+[IO.File]::WriteAllText((Join-Path $data '.portable_root'), $targetFull, (New-Object Text.UTF8Encoding($false)))
 Say "Shared folder -> $shared"
 
 # --- 5. portable launch scripts + driver scripts + readme into the target ---
+$portableMoveSyncCmd = @'
+set "MUMU_ROOT=%ROOT%"
+set "MUMU_MARK=%DATA%\.portable_root"
+set "MUMU_CFG=%INST%\configs\main\vm_config.json"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$m=$env:MUMU_MARK; $f=$env:MUMU_CFG; $newRoot=$env:MUMU_ROOT.TrimEnd('\','/'); $oldRoot=$null; try { if (Test-Path -LiteralPath $m) { $oldRoot=([IO.File]::ReadAllText($m)).Trim().TrimEnd('\','/') } elseif (Test-Path -LiteralPath $f) { $j=Get-Content -LiteralPath $f -Raw | ConvertFrom-Json; $oldP=[string]$j.vm.sharefolder.user.path; if ($oldP -match '[\\/]Data[\\/]MuMuSharedFolder[\\/]?$') { $oldRoot=Split-Path -Parent (Split-Path -Parent ($oldP.TrimEnd('\','/'))) } } if ($oldRoot -and ($oldRoot -notmatch '^[A-Za-z]:\\?$') -and (Test-Path -LiteralPath $newRoot) -and ($oldRoot -ne $newRoot)) { $oldEsc=$oldRoot.Replace('\','\\'); $newEsc=$newRoot.Replace('\','\\'); $oldFwd=$oldRoot.Replace('\','/'); $newFwd=$newRoot.Replace('\','/'); $b='(?=$|[\\/\x22\x27\x3C\x3E\r\n,;])'; $targets=@((Join-Path $newRoot 'Netease\MuMuPlayer15\configs'),(Join-Path $newRoot 'Netease\MuMuPlayer15\nx_device'),(Join-Path $newRoot 'Netease\MuMuPlayer15\nx_main'),(Join-Path $newRoot 'Netease\MuMuPlayer15\vms'),(Join-Path $newRoot 'Data\Roaming'),(Join-Path $newRoot 'Data\Local'),(Join-Path $newRoot 'Data\VBox')); foreach ($t in $targets) { if (Test-Path -LiteralPath $t) { foreach ($file in @(Get-ChildItem -LiteralPath $t -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -match '^\.(json|vbox|vbox-prev|nemu|xml|ini|cfg|conf)$' })) { try { $bytes=[IO.File]::ReadAllBytes($file.FullName); $enc=New-Object Text.UTF8Encoding($false); if ($bytes.Length -ge 2 -and $bytes[0] -eq 0xFF -and $bytes[1] -eq 0xFE) { $enc=[Text.Encoding]::Unicode } elseif ($bytes.Length -ge 2 -and $bytes[0] -eq 0xFE -and $bytes[1] -eq 0xFF) { $enc=[Text.Encoding]::BigEndianUnicode } elseif ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) { $enc=New-Object Text.UTF8Encoding($true) } $raw=[IO.File]::ReadAllText($file.FullName); $upd=[regex]::Replace($raw, [regex]::Escape($oldRoot)+$b, { param($x) $newRoot }, [Text.RegularExpressions.RegexOptions]::IgnoreCase); $upd=[regex]::Replace($upd, [regex]::Escape($oldEsc)+$b, { param($x) $newEsc }, [Text.RegularExpressions.RegexOptions]::IgnoreCase); $upd=[regex]::Replace($upd, [regex]::Escape($oldFwd)+$b, { param($x) $newFwd }, [Text.RegularExpressions.RegexOptions]::IgnoreCase); if ($upd -ne $raw) { [IO.File]::WriteAllText($file.FullName, $upd, $enc) } } catch {} } } } } if ((Test-Path -LiteralPath $newRoot) -and ($oldRoot -ne $newRoot -or -not (Test-Path -LiteralPath $m))) { [IO.File]::WriteAllText($m, $newRoot, (New-Object Text.UTF8Encoding($false))) } } catch {}"
+set "MUMU_ROOT="
+set "MUMU_MARK="
+set "MUMU_CFG="
+'@
+
 $launchEngineTpl = @'
 @echo off
 setlocal EnableExtensions
@@ -715,11 +726,7 @@ if not exist "%INST%" (
 for %%D in ("%DATA%" "%DATA%\Roaming" "%DATA%\Local" "%DATA%\Temp" "%DATA%\VBox" "%DATA%\MuMuSharedFolder" "%LOG%") do if not exist "%%~D" md "%%~D" >nul 2>&1
 
 rem --- keep paths in sync with this folder's location (portable move support) ---
-set "MUMU_ROOT=%ROOT%"
-set "MUMU_CFG=%INST%\configs\main\vm_config.json"
-if exist "%MUMU_CFG%" powershell -NoProfile -ExecutionPolicy Bypass -Command "$f=$env:MUMU_CFG; $newRoot=$env:MUMU_ROOT; $p=Join-Path $newRoot 'Data\MuMuSharedFolder'; try { $j=Get-Content -LiteralPath $f -Raw | ConvertFrom-Json; $oldP=$j.vm.sharefolder.user.path; if ($oldP -and $oldP -ne $p) { $oldRoot=Split-Path -Parent (Split-Path -Parent ($oldP.TrimEnd('\','/'))); $j.vm.sharefolder.user.path=$p; [IO.File]::WriteAllText($f, ($j | ConvertTo-Json -Depth 20), (New-Object Text.UTF8Encoding($false))); if ($oldRoot -and (Test-Path -LiteralPath $newRoot) -and ($oldRoot -ne $newRoot)) { $oldEsc=$oldRoot.Replace('\','\\'); $newEsc=$newRoot.Replace('\','\\'); $oldFwd=$oldRoot.Replace('\','/'); $newFwd=$newRoot.Replace('\','/'); $targets=@((Join-Path $newRoot 'Netease\MuMuPlayer15\configs'),(Join-Path $newRoot 'Netease\MuMuPlayer15\nx_device'),(Join-Path $newRoot 'Netease\MuMuPlayer15\nx_main'),(Join-Path $newRoot 'Netease\MuMuPlayer15\vms'),(Join-Path $newRoot 'Data')); foreach ($t in $targets) { if (Test-Path -LiteralPath $t) { foreach ($file in @(Get-ChildItem -LiteralPath $t -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -match '^\.(json|vbox|vbox-prev|nemu|xml|ini|cfg|conf)$' })) { try { $bytes=[IO.File]::ReadAllBytes($file.FullName); $enc=New-Object Text.UTF8Encoding($false); if ($bytes.Length -ge 2 -and $bytes[0] -eq 0xFF -and $bytes[1] -eq 0xFE) { $enc=[Text.Encoding]::Unicode } elseif ($bytes.Length -ge 2 -and $bytes[0] -eq 0xFE -and $bytes[1] -eq 0xFF) { $enc=[Text.Encoding]::BigEndianUnicode } elseif ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) { $enc=New-Object Text.UTF8Encoding($true) } $raw=[IO.File]::ReadAllText($file.FullName); $upd=[regex]::Replace($raw, [regex]::Escape($oldRoot), { param($m) $newRoot }, [Text.RegularExpressions.RegexOptions]::IgnoreCase); $upd=[regex]::Replace($upd, [regex]::Escape($oldEsc), { param($m) $newEsc }, [Text.RegularExpressions.RegexOptions]::IgnoreCase); $upd=[regex]::Replace($upd, [regex]::Escape($oldFwd), { param($m) $newFwd }, [Text.RegularExpressions.RegexOptions]::IgnoreCase); if ($upd -ne $raw) { [IO.File]::WriteAllText($file.FullName, $upd, $enc) } } catch {} } } } } } } catch {}"
-set "MUMU_ROOT="
-set "MUMU_CFG="
+@@MOVE_SYNC@@
 
 sc query @@SVC@@ 2>nul | findstr "RUNNING" >nul 2>&1
 if errorlevel 1 (
@@ -777,11 +784,7 @@ if not exist "%INST%" (
 for %%D in ("%DATA%" "%DATA%\Roaming" "%DATA%\Local" "%DATA%\Temp" "%DATA%\VBox" "%DATA%\MuMuSharedFolder" "%LOG%") do if not exist "%%~D" md "%%~D" >nul 2>&1
 
 rem --- keep paths in sync with this folder's location (portable move support) ---
-set "MUMU_ROOT=%ROOT%"
-set "MUMU_CFG=%INST%\configs\main\vm_config.json"
-if exist "%MUMU_CFG%" powershell -NoProfile -ExecutionPolicy Bypass -Command "$f=$env:MUMU_CFG; $newRoot=$env:MUMU_ROOT; $p=Join-Path $newRoot 'Data\MuMuSharedFolder'; try { $j=Get-Content -LiteralPath $f -Raw | ConvertFrom-Json; $oldP=$j.vm.sharefolder.user.path; if ($oldP -and $oldP -ne $p) { $oldRoot=Split-Path -Parent (Split-Path -Parent ($oldP.TrimEnd('\','/'))); $j.vm.sharefolder.user.path=$p; [IO.File]::WriteAllText($f, ($j | ConvertTo-Json -Depth 20), (New-Object Text.UTF8Encoding($false))); if ($oldRoot -and (Test-Path -LiteralPath $newRoot) -and ($oldRoot -ne $newRoot)) { $oldEsc=$oldRoot.Replace('\','\\'); $newEsc=$newRoot.Replace('\','\\'); $oldFwd=$oldRoot.Replace('\','/'); $newFwd=$newRoot.Replace('\','/'); $targets=@((Join-Path $newRoot 'Netease\MuMuPlayer15\configs'),(Join-Path $newRoot 'Netease\MuMuPlayer15\nx_device'),(Join-Path $newRoot 'Netease\MuMuPlayer15\nx_main'),(Join-Path $newRoot 'Netease\MuMuPlayer15\vms'),(Join-Path $newRoot 'Data')); foreach ($t in $targets) { if (Test-Path -LiteralPath $t) { foreach ($file in @(Get-ChildItem -LiteralPath $t -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -match '^\.(json|vbox|vbox-prev|nemu|xml|ini|cfg|conf)$' })) { try { $bytes=[IO.File]::ReadAllBytes($file.FullName); $enc=New-Object Text.UTF8Encoding($false); if ($bytes.Length -ge 2 -and $bytes[0] -eq 0xFF -and $bytes[1] -eq 0xFE) { $enc=[Text.Encoding]::Unicode } elseif ($bytes.Length -ge 2 -and $bytes[0] -eq 0xFE -and $bytes[1] -eq 0xFF) { $enc=[Text.Encoding]::BigEndianUnicode } elseif ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) { $enc=New-Object Text.UTF8Encoding($true) } $raw=[IO.File]::ReadAllText($file.FullName); $upd=[regex]::Replace($raw, [regex]::Escape($oldRoot), { param($m) $newRoot }, [Text.RegularExpressions.RegexOptions]::IgnoreCase); $upd=[regex]::Replace($upd, [regex]::Escape($oldEsc), { param($m) $newEsc }, [Text.RegularExpressions.RegexOptions]::IgnoreCase); $upd=[regex]::Replace($upd, [regex]::Escape($oldFwd), { param($m) $newFwd }, [Text.RegularExpressions.RegexOptions]::IgnoreCase); if ($upd -ne $raw) { [IO.File]::WriteAllText($file.FullName, $upd, $enc) } } catch {} } } } } } } catch {}"
-set "MUMU_ROOT="
-set "MUMU_CFG="
+@@MOVE_SYNC@@
 
 set "DRV_OK="
 sc query MuMuVMMDrv 2>nul | findstr "RUNNING" >nul 2>&1 && set "DRV_OK=1"
@@ -814,6 +817,8 @@ rem --- opens the launcher UI; boot the engines you need from the device list --
 start "" "%INST%\nx_main\MuMuNxMain.exe" %*
 exit /b 0
 '@
+$launchEngineTpl = $launchEngineTpl.Replace('@@MOVE_SYNC@@', $portableMoveSyncCmd)
+$launchLauncher = $launchLauncher.Replace('@@MOVE_SYNC@@', $portableMoveSyncCmd)
 Remove-Item -LiteralPath (Join-Path $targetFull 'Launch Engine.cmd') -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath (Join-Path $targetFull 'Launch MuMu.cmd') -Force -ErrorAction SilentlyContinue
 foreach ($t in $engineMap.Keys) {
