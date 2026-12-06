@@ -470,29 +470,34 @@ if ($driveName -and $driveName.Equals($sysDriveName, [StringComparison]::Ordinal
 $mumuProcs = @('MuMuNxDevice', 'MuMuNxSVC', 'MuMuNxHeadless', 'MuMuVMMHeadless', 'MuMuVMMSVC', 'MuMuVMMManage', 'MuMuNxMain', 'MuMuNxLauncher', 'MuMuNxService', 'MuMuManager', 'MuMuPlayerRemoteService', 'MuMuPlayerRemoteBackend', 'MuMuPlayerRemoteHealthd')
 $running = @(Get-Process -Name $mumuProcs -ErrorAction SilentlyContinue)
 if ($running.Count -gt 0) { Die "MuMu is currently running ($(($running.Name | Select-Object -Unique) -join ', ')) - close it first." }
-if ($toInstallEngines.Count -gt 0) {
-    $rtDirs = @('C:\Program Files\MuMuNxVbox\Hypervisor', 'C:\Program Files\MuMuVMMVbox\Hypervisor')
+Say "Target : $targetFull"
+
+function Unload-ExistingMuMuDrivers([string]$treeRoot) {
+    $anyPresent = $false
     foreach ($t in $engineMap.Keys) {
-        $hv = Join-Path $targetFull ('Netease\MuMuPlayer15\nx_device\' + $engineMap[$t].dir + '\hypervisor')
-        if (Test-Path -LiteralPath $hv) { $rtDirs += $hv }
-    }
-    $drvQ = (& sc.exe query MuMuVMMDrv 2>&1 | Out-String) + (& sc.exe query MuMuNxSup 2>&1 | Out-String)
-    if ($drvQ -match 'SERVICE_NAME') {
-        Say 'Existing MuMu driver found - unloading it before the engine upgrade...' Yellow
-        $unloaded = $false
-        foreach ($rt in $rtDirs) {
-            if (Test-Path -LiteralPath (Join-Path $rt 'load.cmd')) {
-                $unloaded = $true
-                Push-Location -LiteralPath $rt
-                try { & cmd.exe /c 'load.cmd --uninstall' } finally { Pop-Location }
+        $m = $engineMap[$t]
+        if ((& sc.exe query $m.svc 2>&1 | Out-String) -match 'SERVICE_NAME') {
+            if (-not $anyPresent) {
+                Say 'Existing MuMu driver found - unloading it before the engine upgrade...' Yellow
+                $anyPresent = $true
             }
-        }
-        if (-not $unloaded) {
-            foreach ($svcOld in 'MuMuVMMDrv', 'MuMuNxSup') { & sc.exe stop $svcOld | Out-Null; & sc.exe delete $svcOld | Out-Null }
+            $candidates = @(
+                (Join-Path 'C:\Program Files' ($m.installName + '\Hypervisor')),
+                (Join-Path $treeRoot ('Netease\MuMuPlayer15\nx_device\' + $m.dir + '\hypervisor'))
+            )
+            foreach ($rt in $candidates) {
+                if (Test-Path -LiteralPath (Join-Path $rt 'load.cmd')) {
+                    Push-Location -LiteralPath $rt
+                    try { & cmd.exe /c 'load.cmd --uninstall' } finally { Pop-Location }
+                }
+            }
+            if ((& sc.exe query $m.svc 2>&1 | Out-String) -match 'SERVICE_NAME') {
+                & sc.exe stop $m.svc 2>&1 | Out-Null
+                & sc.exe delete $m.svc 2>&1 | Out-Null
+            }
         }
     }
 }
-Say "Target : $targetFull"
 
 function Get-SpaceFreeStagingPath([string]$FinalPath) {
     $parent = Split-Path -Parent $FinalPath
@@ -554,6 +559,9 @@ if (($targetFull -match '\s') -and (($toInstallEngines.Count -gt 0) -or $addNxma
     }
     $installRoot = $installStaging
     Say "Whitespace in target path - staging install in $installStaging (moved back after install)." Cyan
+}
+if ($toInstallEngines.Count -gt 0) {
+    Unload-ExistingMuMuDrivers $installRoot
 }
 
 # --- portable environment: the engine writes into the tree, not into the user profile ---
